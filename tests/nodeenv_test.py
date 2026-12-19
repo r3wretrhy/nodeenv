@@ -960,6 +960,34 @@ def test_urlopen_reports_the_proxy_it_went_through(monkeypatch):
     assert 'https_proxy=https://:3128' in _logged_errors(m_error)
 
 
+@pytest.mark.parametrize('proxy_url, logged', (
+    ('http://corpuser:s3cret-proxy-token@127.0.0.1:1',
+     'https_proxy=http://127.0.0.1:1'),
+    ('http://corpuser@proxy.example:8080',
+     'https_proxy=http://proxy.example:8080'),
+    ('http://corpuser:s3cret-proxy-token@[::1]:3128',
+     'https_proxy=http://[::1]:3128'),
+    ('socks5://corpuser:s3cret-proxy-token@proxy.example:1080',
+     'https_proxy=socks5://proxy.example:1080'),
+    ('http://:s3cret-proxy-token@proxy.example:8080',
+     'https_proxy=http://proxy.example:8080'),
+))
+def test_urlopen_redacts_proxy_credentials(monkeypatch, proxy_url, logged):
+    """A failed download must not print the proxy username or password."""
+    for name in PROXY_VARS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv('https_proxy', proxy_url)
+    with _failing_urlopen('Name or service not known'), \
+            mock.patch.object(nodeenv.logger, 'error') as m_error:
+        with pytest.raises(SystemExit):
+            nodeenv.urlopen('https://nodejs.org/download/release/index.json')
+
+    errors = _logged_errors(m_error)
+    assert logged in errors
+    assert 's3cret-proxy-token' not in errors
+    assert 'corpuser' not in errors
+
+
 @pytest.mark.parametrize('ssl_mode', ['system', 'ignore_ssl_certs',
                                       'certifi'])
 def test_urlopen_gives_up_on_a_stalled_server(monkeypatch, ssl_mode):
