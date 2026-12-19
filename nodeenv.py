@@ -1025,12 +1025,32 @@ def make_certifi_context():
     return ssl.create_default_context(cafile=certifi.where())
 
 
+def _redact_proxy_url(url):
+    """
+    Drop user:password from a proxy URL before it is logged.
+
+    The host and port stay, so a failed download can still name the
+    proxy. A value without userinfo is returned unchanged, including
+    ``https://:3128``.
+    """
+    parts = urlsplit(url)
+    # an empty username with no password is ``https://:3128``, not a secret
+    if not parts.username and parts.password is None:
+        return url
+    hostport = parts.netloc.rpartition('@')[2]
+    return urlunsplit((parts.scheme, hostport, parts.path,
+                       parts.query, parts.fragment))
+
+
 def get_proxy_settings():
     """
     Proxy environment variables urllib acts on, as 'name=value' strings.
+
+    Userinfo is removed. A failed download prints these values.
     """
     names = ('http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY')
-    return ['%s=%s' % (n, os.environ[n]) for n in names if os.environ.get(n)]
+    return ['%s=%s' % (n, _redact_proxy_url(os.environ[n]))
+            for n in names if os.environ.get(n)]
 
 
 def _urlopen(req):
