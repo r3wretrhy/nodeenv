@@ -808,6 +808,36 @@ def test_mirror_credentials_stay_out_of_error_messages(monkeypatch):
     assert 'secret' not in errors
 
 
+def test_mirror_credentials_require_url_boundary():
+    """Prefix-colliding hosts or sibling paths must not receive mirror auth"""
+    with mock.patch.object(nodeenv, 'src_base_url',
+                           'https://mirror.example.com'), \
+            mock.patch.object(nodeenv, 'src_auth',
+                              'Basic dXNlcjpzZWNyZXQ='), \
+            mock.patch.object(nodeenv.urllib2, 'urlopen') as m_urlopen:
+        nodeenv.urlopen('https://mirror.example.com/index.json')
+        nodeenv.urlopen('https://mirror.example.com.other.test/index.json')
+        nodeenv.urlopen('https://mirror.example.com:8443/index.json')
+
+    same_host, other_host, other_port = [
+        c[0][0] for c in m_urlopen.call_args_list
+    ]
+    assert same_host.has_header('Authorization')
+    assert not other_host.has_header('Authorization')
+    assert not other_port.has_header('Authorization')
+
+    with mock.patch.object(nodeenv, 'src_base_url',
+                           'https://mirror.example.com/node'), \
+            mock.patch.object(nodeenv, 'src_auth',
+                              'Basic dXNlcjpzZWNyZXQ='), \
+            mock.patch.object(nodeenv.urllib2, 'urlopen') as m_urlopen:
+        nodeenv.urlopen('https://mirror.example.com/node/index.json')
+        nodeenv.urlopen('https://mirror.example.com/node-other/index.json')
+
+    in_mirror, sibling_path = [c[0][0] for c in m_urlopen.call_args_list]
+    assert in_mirror.has_header('Authorization')
+    assert not sibling_path.has_header('Authorization')
+
 def test_mirror_credentials_stay_with_the_mirror():
     """The npm registry must not get the mirror's password"""
     with mock.patch.object(nodeenv, 'src_base_url',
