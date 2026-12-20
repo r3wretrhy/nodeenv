@@ -1297,9 +1297,9 @@ def install_npm(env_dir, _src_dir, args):
     proc = subprocess.Popen(
         (
             'sh', '-c',
-            '. {0} && npm install -g npm@{1}'.format(
+            '. {0} && npm install -g {1}'.format(
                 _quote(join(env_dir, 'bin', 'activate')),
-                args.npm,
+                _quote('npm@%s' % args.npm),
             )
         ),
         env=env,
@@ -1396,7 +1396,7 @@ def install_packages(env_dir, args):
         for package in _read_packages(filenames):
             if not package:
                 continue
-            callit(cmd=[cmd % {"pack": package, "opt": opt}],
+            callit(cmd=[cmd % {"pack": _quote(package), "opt": opt}],
                    show_stdout=args.verbose, in_shell=True)
 
     logger.info('done.')
