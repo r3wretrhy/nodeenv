@@ -1066,13 +1066,17 @@ def split_url_auth(url):
     return urlunsplit(parts._replace(netloc=netloc)), 'Basic ' + auth
 
 
+def _is_mirror_url(url, base_url):
+    base = base_url.rstrip('/')
+    return url == base or url.startswith(base + '/')
+
 def urlopen(url):
     home_url = "https://github.com/ekalinin/nodeenv/"
     headers = {'User-Agent': 'nodeenv/%s (%s)' % (nodeenv_version, home_url)}
     req = urllib2.Request(url, None, headers)
     # the mirror's password is neither for other hosts, like the npm
     # registry, nor for the ones the mirror redirects to
-    if src_auth and url.startswith(src_base_url):
+    if src_auth and src_base_url and _is_mirror_url(url, src_base_url):
         req.add_unredirected_header('Authorization', src_auth)
     try:
         return _urlopen(req)
