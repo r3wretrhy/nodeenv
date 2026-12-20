@@ -1908,6 +1908,36 @@ def test_install_packages_installs_local_requirements_without_g(tmpdir):
     assert cmds[1].endswith(' && npm install mime@1.2.1')
 
 
+@pytest.mark.skipif(nodeenv.is_WIN, reason='posix shell quoting')
+def test_install_packages_quotes_semver_ranges(tmpdir, monkeypatch):
+    bin_dir = tmpdir.mkdir('bin')
+    log_file = tmpdir.join('npm.log')
+    bin_dir.join('activate').write(
+        'export PATH=%s:"$PATH"\n' % _quote(str(bin_dir))
+    )
+    fake_npm = bin_dir.join('npm')
+    fake_npm.write(
+        '#!/bin/sh\nprintf "%s\\n" "$@" >> ' + _quote(str(log_file)) + '\n'
+    )
+    fake_npm.chmod(0o755)
+
+    reqs = tmpdir.join('reqs.txt')
+    reqs.write('typescript@>=5.0.0\nlodash@>=4.17.0 <5.0.0\n')
+
+    work_dir = tmpdir.mkdir('work')
+    monkeypatch.chdir(work_dir)
+    argv = ['nodeenv', '-r', str(reqs), str(tmpdir)]
+    with mock.patch.object(sys, 'argv', argv):
+        args = nodeenv.parse_args()
+    nodeenv.install_packages(str(tmpdir), args)
+
+    assert not work_dir.join('=5.0.0').exists()
+    assert log_file.read().splitlines() == [
+        'install', '-g', 'typescript@>=5.0.0',
+        'install', '-g', 'lodash@>=4.17.0 <5.0.0',
+    ]
+
+
 @pytest.mark.skipif(nodeenv.is_WIN, reason='-n system is posix only')
 @pytest.mark.usefixtures('mock_host_platform')
 def test_main_prefer_system_uses_system_node(cap_logging_info):
