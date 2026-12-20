@@ -205,7 +205,9 @@ _COMPARATOR_RE = re.compile(
     r'(?:\.(?P<patch>\d+|[xX*]))?$'
 )
 
-_OPERATOR_SPACE_RE = re.compile(r'(?<!\S)(\^|~|>=|<=|>|<|=)\s+(?=v?\d)')
+_OPERATOR_SPACE_RE = re.compile(
+    r'(?<!\S)(\^|~|>=|<=|>|<|=)\s+(?=v?(?:\d|[xX*]))'
+)
 
 _OPERATORS = {
     '>=': operator.ge,
