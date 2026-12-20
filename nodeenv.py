@@ -196,6 +196,19 @@ def parse_version(version_str):
     return tuple(map(int, v))
 
 
+def _canonical_node_version(version_str):
+    """
+    Version text used to tell two node builds apart.
+
+    ``node --version`` prints a leading ``v``. The pre-release and build
+    suffix stay, so ``22.0.0`` is not the same node as ``22.0.0-rc.1``.
+    """
+    text = version_str.strip()
+    if text[:1] in ('v', 'V'):
+        text = text[1:]
+    return text
+
+
 _EXACT_VERSION_RE = re.compile(r'^v?\d+\.\d+\.\d+(\+\S*)?$')
 
 _COMPARATOR_RE = re.compile(
@@ -377,9 +390,12 @@ def node_version_from_args(args):
     return parse_version(args.node)
 
 
-def get_installed_node_version(env_dir):
+def _installed_node_release(env_dir):
     """
-    Return version of node installed in env_dir, None if there is none
+    Return the version string of the node installed in env_dir.
+
+    None when there is no node, or when bin/node is the system-node shim.
+    The text keeps a pre-release or build suffix.
     """
     bin_dir = join(env_dir, 'Scripts' if is_WIN else 'bin')
     node_bin = join(bin_dir, 'node.exe' if is_WIN else 'node')
@@ -394,7 +410,20 @@ def get_installed_node_version(env_dir):
     try:
         out, _ = subprocess.Popen(
             [node_bin, "--version"], stdout=subprocess.PIPE).communicate()
-        return parse_version(clear_output(out))
+        return _canonical_node_version(clear_output(out))
+    except OSError:
+        return None
+
+
+def get_installed_node_version(env_dir):
+    """
+    Return version of node installed in env_dir, None if there is none
+    """
+    text = _installed_node_release(env_dir)
+    if text is None:
+        return None
+    try:
+        return parse_version(text)
     except (OSError, ValueError):
         return None
 
@@ -1568,8 +1597,11 @@ def create_environment(env_dir, args):
         mkdir(join(env_dir, 'bin'))
         mkdir(join(env_dir, 'lib'))
         mkdir(join(env_dir, 'lib', 'node_modules'))
+    # full text, not parse_version(): that drops -rc and +build, so
+    # 22.0.0 and 22.0.0-rc.1 used to compare as the same node
     elif not args.force and \
-            get_installed_node_version(env_dir) == parse_version(args.node):
+            _installed_node_release(env_dir) == \
+            _canonical_node_version(args.node):
         logger.info(' * Node.js %s is already installed, skipping '
                     '(use --force to reinstall)', args.node)
     else:

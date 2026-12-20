@@ -554,6 +554,16 @@ def test_get_installed_node_version_binary(tmpdir):
         assert nodeenv.get_installed_node_version(str(tmpdir)) == (26, 9, 0)
 
 
+def test_installed_node_release_keeps_prerelease(tmpdir):
+    _node_bin(tmpdir).write_binary(b'\x7fELF fake node binary')
+    proc = mock.Mock()
+    proc.communicate.return_value = (b'v22.0.0-rc.1\n', b'')
+    with mock.patch.object(nodeenv.subprocess, 'Popen', return_value=proc):
+        assert nodeenv._installed_node_release(str(tmpdir)) == '22.0.0-rc.1'
+        # the numeric tuple still drops the tag for older callers
+        assert nodeenv.get_installed_node_version(str(tmpdir)) == (22, 0, 0)
+
+
 def _make_opts(extra):
     with mock.patch.object(sys, 'argv', ['nodeenv'] + extra):
         return nodeenv.parse_args()
@@ -565,7 +575,7 @@ def _count_install_node(tmpdir, opts, installed):
             mock.patch.object(nodeenv, 'install_npm'), \
             mock.patch.object(nodeenv, 'install_npm_win'), \
             mock.patch.object(nodeenv, 'set_predeactivate_hook'), \
-            mock.patch.object(nodeenv, 'get_installed_node_version',
+            mock.patch.object(nodeenv, '_installed_node_release',
                               return_value=installed):
         nodeenv.create_environment(str(tmpdir), opts)
     return install_node.call_count
@@ -573,12 +583,12 @@ def _count_install_node(tmpdir, opts, installed):
 
 def test_create_environment_skips_installed_node(tmpdir):
     opts = _make_opts(['--node', '26.9.0', '-p'])
-    assert _count_install_node(tmpdir, opts, (26, 9, 0)) == 0
+    assert _count_install_node(tmpdir, opts, '26.9.0') == 0
 
 
 def test_create_environment_installs_other_version(tmpdir):
     opts = _make_opts(['--node', '26.9.0', '-p'])
-    assert _count_install_node(tmpdir, opts, (24, 0, 0)) == 1
+    assert _count_install_node(tmpdir, opts, '24.0.0') == 1
 
 
 def test_create_environment_installs_when_absent(tmpdir):
@@ -588,7 +598,32 @@ def test_create_environment_installs_when_absent(tmpdir):
 
 def test_create_environment_force_reinstalls_node(tmpdir):
     opts = _make_opts(['--node', '26.9.0', '-p', '--force'])
-    assert _count_install_node(tmpdir, opts, (26, 9, 0)) == 1
+    assert _count_install_node(tmpdir, opts, '26.9.0') == 1
+
+
+@pytest.mark.parametrize('requested, installed', (
+    ('22.0.0', '22.0.0-rc.1'),
+    ('22.0.0-rc.1', '22.0.0'),
+    ('22.0.0-rc.2', '22.0.0-rc.1'),
+    ('23.0.0-nightly20240102', '23.0.0-nightly20240101'),
+    ('21.7.3+b2', '21.7.3+b1'),
+    ('21.7.3', '21.7.3+b1'),
+))
+def test_create_environment_reinstalls_different_build(
+        tmpdir, requested, installed):
+    opts = _make_opts(['--node', requested, '-p'])
+    assert _count_install_node(tmpdir, opts, installed) == 1
+
+
+@pytest.mark.parametrize('requested, installed', (
+    ('22.0.0-rc.1', '22.0.0-rc.1'),
+    ('v22.0.0-rc.1', '22.0.0-rc.1'),
+    ('v26.9.0', '26.9.0'),
+    ('21.7.3+b1', '21.7.3+b1'),
+))
+def test_create_environment_skips_same_build(tmpdir, requested, installed):
+    opts = _make_opts(['--node', requested, '-p'])
+    assert _count_install_node(tmpdir, opts, installed) == 0
 
 
 def test_mirror_option(capsys):
